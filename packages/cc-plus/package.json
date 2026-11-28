@@ -2,7 +2,7 @@
   "name": "cc-plus",
   "description": "Transform your YouTube viewing experience with interactive transcripts, immersive cinema mode, and advanced comment search.",
   "private": true,
-  "version": "2.2.4",
+  "version": "2.4.0",
   "type": "module",
   "scripts": {
     "dev": "wxt",
@@ -14,7 +14,8 @@
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "lint": "eslint src --ext .ts,.svelte",
     "lint:fix": "eslint src --ext .ts,.svelte --fix",
-    "postinstall": "wxt prepare"
+    "postinstall": "wxt prepare",
+    "test:agent": "bash agent-test/run.sh"
   },
   "devDependencies": {
     "@aspect/shared": "workspace:*",
@@ -29,6 +30,7 @@
     "eslint": "^9.39.2",
     "eslint-plugin-svelte": "^3.13.1",
     "globals": "^17.0.0",
+    "playwright": "^1.65.1",
     "postcss": "^8.5.1",
     "svelte": "^5.1.16",
     "svelte-check": "^4.0.7",

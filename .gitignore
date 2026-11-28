@@ -38,3 +38,5 @@ web-ext.config.ts
 !.env.example
 
 docs/
+# Agent self-test output
+.agent-test

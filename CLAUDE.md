@@ -94,6 +94,10 @@ pnpm build:all            # 构建全部
 pnpm check                # 类型检查
 pnpm lint                 # ESLint
 pnpm format               # Prettier 格式化
+
+# Agent 自测闭环 (cc-plus)：构建 → Playwright Chromium 加载扩展 → 模拟 YouTube 页冒烟 → 报告
+pnpm test:ext             # 报告在 packages/cc-plus/.agent-test/report.json，退出码 0/1/2
+SKIP_BUILD=1 pnpm test:ext  # 复用已有构建；脚本见 packages/cc-plus/agent-test/
 ```
 
 ## 开发流程
