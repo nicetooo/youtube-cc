@@ -12,6 +12,8 @@ export interface ExtensionSettings {
   captionFontSize: number;
   // Enlarge skip ad button
   enlargeSkipButton: boolean;
+  // While the skip button is showing, any user input skips the ad
+  skipAdOnInput: boolean;
   // Caption language preferences
   captionPrimaryLang: string;
   captionSecondaryLang: string;
@@ -33,6 +35,7 @@ const defaultSettings: ExtensionSettings = {
   commentSearch: true,
   captionFontSize: 14,
   enlargeSkipButton: false,
+  skipAdOnInput: false,
   captionPrimaryLang: "",
   captionSecondaryLang: "",
 };

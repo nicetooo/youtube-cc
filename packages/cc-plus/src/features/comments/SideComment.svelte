@@ -16,6 +16,9 @@
   let disconnect: (() => void) | null = null;
   let portMessageHandler: ((message: any) => void) | null = null;
   let prevIsSideComment: boolean | null = null;
+  // Where YouTube had the comments before we moved them. Null = the page is
+  // untouched, so there is nothing to put back.
+  let commentsHome: { parent: Element; next: Node | null } | null = null;
 
   function observeMutations(node: HTMLDivElement) {
     const observer = new MutationObserver(() => {
@@ -88,6 +91,12 @@
 
     // Prevent loop: only move if not already there
     if (ytdComments.parentElement !== sideComment) {
+      if (ytdComments.parentElement) {
+        commentsHome = {
+          parent: ytdComments.parentElement,
+          next: ytdComments.nextSibling,
+        };
+      }
       sideComment.prepend(ytdComments);
     }
     if (secondaryColumn && !secondaryColumn.contains(sideComment)) {
@@ -112,6 +121,12 @@
       return;
     }
     disconnect?.();
+    // Never set up on this page: leave YouTube's layout alone.
+    if (!commentsHome) {
+      return;
+    }
+    const home = commentsHome;
+    commentsHome = null;
     const ytdComments = await waitFor<HTMLDivElement>(
       () => document.querySelector("#comments") as HTMLDivElement
     );
@@ -128,14 +143,12 @@
         document.querySelector("ytd-watch-flexy #secondary") as HTMLDivElement
     );
 
-    // unexpected: if we are not in our modified state, do not recover blindly
-    // Default state: comments are in #below (or #primary-inner > #below), actually #comments is typically under #below
-    // To safe recover:
-    // Put comments back to #belowVideo (which is likely #above-the-fold or #below based on YT version, assuming existing vars are correct target)
-    // Put sideVideoList back to #secondary
-
-    // Check if recover is needed
-    if (ytdComments.parentElement !== belowVideo && belowVideo) {
+    // Comments go back where YouTube had them; if that place is gone (page
+    // rebuilt), fall back to below the video.
+    if (home.parent.isConnected) {
+      const before = home.next?.parentNode === home.parent ? home.next : null;
+      home.parent.insertBefore(ytdComments, before);
+    } else if (ytdComments.parentElement !== belowVideo && belowVideo) {
       belowVideo.appendChild(ytdComments);
     }
 

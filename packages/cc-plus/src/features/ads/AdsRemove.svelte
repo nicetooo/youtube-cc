@@ -11,7 +11,6 @@
   } = $props();
 
   let selectors = $state<any>(null);
-  let disconnect: (() => void) | null = null;
   let storageChangeHandler: ((changes: { [key: string]: chrome.storage.StorageChange }, area: string) => void) | null = null;
 
   const removeElements = (selectorsList: string[]) => {
@@ -40,19 +39,17 @@
       removeElements(removalSelectors.GLOBAL);
     });
 
+  // Single source of truth for the observer lifecycle. Fires whenever
+  // `isAdRemoveOn` or `selectors` changes; Svelte 5 auto-runs the returned
+  // cleanup before re-running, so the previous observer is always disconnected
+  // before a new one is created.
   $effect(() => {
-    if (isAdRemoveOn && selectors) {
-      disconnect = setUp();
-    } else {
-      disconnect?.();
-    }
+    if (!isAdRemoveOn || !selectors) return;
+    const cleanup = setUp();
+    return () => cleanup();
   });
 
   onMount(async () => {
-    // Initial load
-    selectors = await getAdSelectors();
-
-    // 保存监听器引用以便清理
     storageChangeHandler = (changes, area) => {
       if (area === "local" && changes[SELECTORS_STORAGE_KEY]) {
         selectors = changes[SELECTORS_STORAGE_KEY].newValue;
@@ -60,20 +57,17 @@
     };
     chrome.storage.onChanged.addListener(storageChangeHandler);
 
-    if (isAdRemoveOn) {
-      disconnect = setUp();
-    }
+    // Assigning selectors here will trigger the $effect above, which sets up
+    // the observer. Don't call setUp() directly — that double-creates.
+    selectors = await getAdSelectors();
   });
 
   onDestroy(() => {
-    // 清理 storage 监听器
     if (storageChangeHandler) {
       chrome.storage.onChanged.removeListener(storageChangeHandler);
       storageChangeHandler = null;
     }
-    // 清理 MutationObserver
-    disconnect?.();
-    disconnect = null;
+    // Observer cleanup is handled by $effect's return value.
   });
 </script>
 

@@ -21,6 +21,8 @@
       | "sideComment"
       | "commentSearch"
       | "enlargeSkipButton"
+      | "skipAdOnInput"
+      | "skipAd"
   ) {
     appStore.update((s) => {
       return {
@@ -191,6 +193,52 @@
           >
             <div
               class={`absolute top-1 w-3 h-3 bg-white rounded-full transition-all duration-300 ${($appStore.settings.enlargeSkipButton ?? false) ? "left-6" : "left-1"}`}
+            ></div>
+          </div>
+        </button>
+
+        <!-- Skip Ad On Any Input -->
+        <button
+          onclick={() => toggle("skipAdOnInput")}
+          class="w-full flex items-center justify-between p-3.5 rounded-xl bg-[var(--cc-bg-secondary)] border border-[var(--cc-border)] hover:border-[var(--cc-border-hover)] hover:bg-[var(--cc-bg-hover)] transition-all group"
+        >
+          <div class="flex flex-col text-left">
+            <span
+              class="text-sm font-semibold text-[var(--cc-text-secondary)] group-hover:text-[var(--cc-text)] transition-colors"
+              >{i18n("skip_ad_on_input")}</span
+            >
+            <span class="text-xs text-[var(--cc-text-muted)]"
+              >{i18n("skip_ad_on_input_sub")}</span
+            >
+          </div>
+          <div
+            class={`w-10 h-5 rounded-full relative transition-colors duration-300 ${($appStore.settings.skipAdOnInput ?? false) ? "bg-[var(--cc-accent)]" : "bg-[var(--cc-toggle-off)]"}`}
+          >
+            <div
+              class={`absolute top-1 w-3 h-3 bg-white rounded-full transition-all duration-300 ${($appStore.settings.skipAdOnInput ?? false) ? "left-6" : "left-1"}`}
+            ></div>
+          </div>
+        </button>
+
+        <!-- Auto Skip Ads -->
+        <button
+          onclick={() => toggle("skipAd")}
+          class="w-full flex items-center justify-between p-3.5 rounded-xl bg-[var(--cc-bg-secondary)] border border-[var(--cc-border)] hover:border-[var(--cc-border-hover)] hover:bg-[var(--cc-bg-hover)] transition-all group"
+        >
+          <div class="flex flex-col text-left">
+            <span
+              class="text-sm font-semibold text-[var(--cc-text-secondary)] group-hover:text-[var(--cc-text)] transition-colors"
+              >{i18n("auto_skip_ad")}</span
+            >
+            <span class="text-xs text-[var(--cc-text-muted)]"
+              >{i18n("auto_skip_ad_sub")}</span
+            >
+          </div>
+          <div
+            class={`w-10 h-5 rounded-full relative transition-colors duration-300 ${($appStore.settings.skipAd ?? false) ? "bg-[var(--cc-accent)]" : "bg-[var(--cc-toggle-off)]"}`}
+          >
+            <div
+              class={`absolute top-1 w-3 h-3 bg-white rounded-full transition-all duration-300 ${($appStore.settings.skipAd ?? false) ? "left-6" : "left-1"}`}
             ></div>
           </div>
         </button>

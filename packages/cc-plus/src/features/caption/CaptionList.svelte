@@ -48,7 +48,9 @@
   } = $props();
 
   let isExpand = $state(true);
-  let isStorageLoad = false;
+  // Reactive on purpose: the effect that saves isExpand must re-run once the
+  // stored value has been read.
+  let isStorageLoad = $state(false);
   let showFontSizePopup = $state(false);
   let showLangPopup = $state(false);
   let currentPath = $state(location.pathname); // Reactive path for SPA navigation
@@ -136,19 +138,26 @@
   let requestQueue: Array<() => Promise<void>> = [];
   let isProcessingQueue = false;
   const REQUEST_DELAY_MS = 3000; // Delay between requests to avoid 429
+  let lastRequestAt = 0;
+
+  /** Time to wait so network requests are at least REQUEST_DELAY_MS apart. */
+  function nextRequestDelay(): number {
+    if (!lastRequestAt) return 0;
+    return Math.max(0, lastRequestAt + REQUEST_DELAY_MS - Date.now());
+  }
 
   async function processRequestQueue() {
     if (isProcessingQueue || requestQueue.length === 0) return;
     isProcessingQueue = true;
 
     while (requestQueue.length > 0) {
+      const delay = nextRequestDelay();
+      if (delay > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
       const request = requestQueue.shift();
       if (request) {
         await request();
-        // Wait before processing next request
-        if (requestQueue.length > 0) {
-          await new Promise((resolve) => setTimeout(resolve, REQUEST_DELAY_MS));
-        }
       }
     }
 
@@ -293,21 +302,42 @@
       content: text.textContent ? decodeHTML(text.textContent) : "",
     }));
 
-    // 合并主辅字幕
-    return primaryCaptions.map((primary) => {
-      // 查找时间轴匹配的第二字幕
-      const secondary = secondaryCaptions.find((sec) => {
-        const primaryStart = Number(primary.start);
-        const secStart = Number(sec.start);
-        // 允许0.5秒的误差
-        return Math.abs(primaryStart - secStart) < 0.5;
-      });
-
-      return {
-        ...primary,
-        secondContent: secondary?.content || "",
-      };
+    // 合并主辅字幕（允许 0.5 秒误差）。两边都按时间排序，用双指针匹配。
+    const matched = new Set<number>();
+    let from = 0;
+    const merged: CaptionItem[] = primaryCaptions.map((primary) => {
+      const primaryStart = Number(primary.start);
+      while (
+        from < secondaryCaptions.length &&
+        Number(secondaryCaptions[from].start) <= primaryStart - 0.5
+      ) {
+        from++;
+      }
+      let secondContent = "";
+      for (let i = from; i < secondaryCaptions.length; i++) {
+        if (Number(secondaryCaptions[i].start) >= primaryStart + 0.5) break;
+        if (matched.has(i)) continue;
+        matched.add(i);
+        secondContent = secondaryCaptions[i].content || "";
+        break;
+      }
+      return { ...primary, secondContent };
     });
+
+    // Lines that only exist in the second language (e.g. a translation with
+    // gaps shown on top) keep their own row instead of disappearing.
+    if (matched.size === secondaryCaptions.length) return merged;
+    secondaryCaptions.forEach((sec, i) => {
+      if (!matched.has(i)) {
+        merged.push({
+          start: sec.start,
+          dur: sec.dur,
+          content: "",
+          secondContent: sec.content || "",
+        });
+      }
+    });
+    return merged.sort((a, b) => Number(a.start) - Number(b.start));
   });
 
   let filteredCaption = $derived.by(() => {
@@ -377,6 +407,7 @@
 
       try {
         console.log("[CaptionList] Fetching caption:", cacheKey);
+        lastRequestAt = Date.now();
         const res = await fetch(urlToFetch);
         if (!res.ok) {
           console.warn("[CaptionList] Failed to fetch captions:", res.status);
@@ -434,6 +465,7 @@
 
       try {
         console.log("[CaptionList] Fetching second caption:", cacheKey);
+        lastRequestAt = Date.now();
         const res = await fetch(urlToFetch);
         if (!res.ok) {
           console.warn(
@@ -838,7 +870,8 @@
 
   async function getExpendState() {
     const isExpandStorage = await chrome.storage.local.get("isExpand");
-    isExpand = isExpandStorage.isExpand;
+    // Nothing stored yet (fresh install): show the panel expanded.
+    isExpand = isExpandStorage.isExpand ?? true;
     isStorageLoad = true;
   }
 
@@ -863,6 +896,13 @@
       if (secondTimedtextUrl && !secondCaption) {
         getSecondCaptions();
       }
+    } else if (!timedtextUrl && captionTracks.length > 0) {
+      // Tracks arrived while collapsed and nothing was requested (no saved
+      // language preference): load the first track now.
+      if (!selectedLangUpper) {
+        selectedLangUpper = captionTracks[0].languageCode;
+      }
+      performLanguageSwitch();
     }
   }
 

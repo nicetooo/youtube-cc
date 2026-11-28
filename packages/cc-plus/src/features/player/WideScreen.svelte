@@ -20,35 +20,36 @@
   let timeUpdateHandler: (() => void) | null = null;
   let portMessageHandler: ((message: any) => void) | null = null;
 
-  let originalStyles = {
-    hasBackup: false,
-    columns: {},
-    video: {},
-    videoContainer: {},
-    chromeBottom: {},
-  };
+  // Inline values we overwrote, so turning the feature off puts back exactly
+  // those properties (spreading a CSSStyleDeclaration copies nothing useful).
+  let saved: { el: HTMLElement; prop: string; value: string }[] = [];
+
+  function setStyle(el: HTMLElement, prop: string, value: string) {
+    if (!saved.some((s) => s.el === el && s.prop === prop)) {
+      saved.push({ el, prop, value: el.style.getPropertyValue(prop) });
+    }
+    if (el.style.getPropertyValue(prop) !== value) {
+      el.style.setProperty(prop, value);
+    }
+  }
+
+  function applyVideoSize() {
+    if (!video || !chromeBottom || !videoContainer || !isWideScreenOn) {
+      return;
+    }
+    setStyle(video, "width", "fit-content");
+    setStyle(video, "height", "100%");
+    setStyle(chromeBottom, "width", videoContainer.clientWidth - 24 + "px");
+  }
 
   async function initSize() {
     if (!video || !columns || !videoContainer || !chromeBottom) {
       return;
     }
-    if (!originalStyles.hasBackup) {
-      originalStyles.hasBackup = true;
-      originalStyles.columns = { ...columns.style };
-      originalStyles.videoContainer = { ...videoContainer.style };
-      originalStyles.video = { ...video.style };
-      originalStyles.chromeBottom = { ...chromeBottom.style };
-    }
-
-    columns.style.maxWidth = "100%";
-
-    videoContainer.style.width = "100%";
-    videoContainer.style.height = "100%";
-
-    video.style.width = "fit-content";
-    video.style.height = "100%";
-
-    chromeBottom.style.width = videoContainer.clientWidth - 24 + "px";
+    setStyle(columns, "max-width", "100%");
+    setStyle(videoContainer, "width", "100%");
+    setStyle(videoContainer, "height", "100%");
+    applyVideoSize();
   }
 
   async function watchVideoSize() {
@@ -64,21 +65,14 @@
       video.removeEventListener("timeupdate", timeUpdateHandler);
     }
 
-    resizeObserver = new ResizeObserver(() => {
-      if (!video || !chromeBottom || !videoContainer) {
-        return;
-      }
-      video.style.width = "fit-content";
-      video.style.height = "100%";
-      chromeBottom.style.width = videoContainer.clientWidth - 24 + "px";
-    });
+    resizeObserver = new ResizeObserver(applyVideoSize);
 
     timeUpdateHandler = () => {
       if (!video || !isWideScreenOn) {
         return;
       }
-      video.style.width = "fit-content";
-      video.style.height = "100%";
+      setStyle(video, "width", "fit-content");
+      setStyle(video, "height", "100%");
     };
 
     video.addEventListener("timeupdate", timeUpdateHandler);
@@ -110,34 +104,32 @@
       () => document.querySelector(".ytp-chrome-bottom") as HTMLDivElement
     );
 
+    // The switch may have been turned off while we were waiting.
+    if (!isWideScreenOn) {
+      return;
+    }
+
     initSize();
     watchVideoSize();
   }
 
   function recover() {
-    Object.entries(originalStyles.columns).forEach(([k, v]: any) => {
-      if (columns) {
-        columns.style[k] = v;
+    if (resizeObserver) {
+      resizeObserver.disconnect();
+      resizeObserver = null;
+    }
+    if (timeUpdateHandler && video) {
+      video.removeEventListener("timeupdate", timeUpdateHandler);
+      timeUpdateHandler = null;
+    }
+    for (const { el, prop, value } of saved) {
+      if (value) {
+        el.style.setProperty(prop, value);
+      } else {
+        el.style.removeProperty(prop);
       }
-    });
-
-    Object.entries(originalStyles.video).forEach(([k, v]: any) => {
-      if (video) {
-        video.style[k] = v;
-      }
-    });
-
-    Object.entries(originalStyles.videoContainer).forEach(([k, v]: any) => {
-      if (videoContainer) {
-        videoContainer.style[k] = v;
-      }
-    });
-
-    Object.entries(originalStyles.chromeBottom).forEach(([k, v]: any) => {
-      if (chromeBottom) {
-        chromeBottom.style[k] = v;
-      }
-    });
+    }
+    saved = [];
   }
 
   $effect(() => {

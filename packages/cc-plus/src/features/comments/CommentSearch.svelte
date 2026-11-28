@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
+  import { onMount } from "svelte";
   import { observeNodeAdd } from "@/shared/utils/observe";
   import { i18n } from "@/shared/i18n/i18n";
   import { debounce } from "lodash-es";
@@ -18,6 +18,18 @@
 
   /** Store original innerHTML for each yt-attributed-string to restore on clear */
   const originalHtmlMap = new WeakMap<HTMLElement, string>();
+  /** Tracks which elements currently have <mark> wrappers we injected. Lets us
+   *  skip the innerHTML restore when nothing needs clearing — restoring on
+   *  every observer tick re-creates DOM nodes (~80/s) and feeds back into
+   *  our own observer. */
+  const highlightedElements = new WeakSet<HTMLElement>();
+  /** Tracks comment threads we've toggled display on, so we can restore them
+   *  without touching every thread on every tick. */
+  const hiddenThreads = new WeakSet<HTMLElement>();
+  /** True if the current pass left any element in a non-original state. */
+  let hasActiveFilter = false;
+  /** Last value we ran search() with — used to detect empty→empty fast path. */
+  let lastAppliedSearchValue = "";
 
   /**
    * Highlight matching text in a DOM element.
@@ -25,12 +37,15 @@
    * Preserves the existing DOM structure (links, emoji, etc.).
    */
   function highlightElement(el: HTMLElement, query: string): void {
-    // Save original HTML on first encounter
+    // Cache original HTML on first encounter (no DOM write).
     if (!originalHtmlMap.has(el)) {
       originalHtmlMap.set(el, el.innerHTML);
-    } else {
-      // Restore original before re-highlighting
+    } else if (highlightedElements.has(el)) {
+      // Only restore if we previously injected highlights — otherwise the DOM
+      // is already original and reassigning innerHTML would create a phantom
+      // mutation cycle.
       el.innerHTML = originalHtmlMap.get(el)!;
+      highlightedElements.delete(el);
     }
 
     if (!query) return;
@@ -43,6 +58,7 @@
       textNodes.push(node);
     }
 
+    let didHighlight = false;
     for (const textNode of textNodes) {
       const text = textNode.textContent || "";
       const lowerText = text.toLowerCase();
@@ -53,26 +69,35 @@
       let lastIdx = 0;
       let idx = lowerText.indexOf(lowerQuery, lastIdx);
       while (idx !== -1) {
-        // Text before match
         if (idx > lastIdx) {
           frag.appendChild(document.createTextNode(text.slice(lastIdx, idx)));
         }
-        // Matched text in <mark>
         const mark = document.createElement("mark");
         mark.textContent = text.slice(idx, idx + query.length);
         frag.appendChild(mark);
         lastIdx = idx + query.length;
         idx = lowerText.indexOf(lowerQuery, lastIdx);
       }
-      // Remaining text
       if (lastIdx < text.length) {
         frag.appendChild(document.createTextNode(text.slice(lastIdx)));
       }
       textNode.parentNode?.replaceChild(frag, textNode);
+      didHighlight = true;
     }
+    if (didHighlight) highlightedElements.add(el);
   }
 
   function search() {
+    // Empty search and nothing was filtered last time: nothing to do.
+    // This is the hot path on YouTube — without it, every body+subtree
+    // mutation triggers an innerHTML rewrite of every comment, which itself
+    // creates more mutations and feeds the observer indefinitely.
+    if (!searchValue && !lastAppliedSearchValue && !hasActiveFilter) {
+      return;
+    }
+    lastAppliedSearchValue = searchValue;
+
+    let active = false;
     document
       .querySelectorAll<HTMLDivElement>("ytd-comment-thread-renderer")
       .forEach((c) => {
@@ -83,36 +108,50 @@
           return;
         }
         if (!searchValue) {
-          c.style.display = "block";
-          // Restore original HTML when search is cleared
+          // Only touch threads we previously hid — avoid writing to display
+          // on every tick (also creates mutations).
+          if (hiddenThreads.has(c)) {
+            c.style.display = "block";
+            hiddenThreads.delete(c);
+          }
           highlightElement(contentString, "");
           return;
         }
+        active = true;
         if (
           contentString.innerText
             .toLowerCase()
             .includes(searchValue.toLowerCase())
         ) {
-          c.style.display = "block";
+          if (hiddenThreads.has(c)) {
+            c.style.display = "block";
+            hiddenThreads.delete(c);
+          }
           highlightElement(contentString, searchValue);
         } else {
-          c.style.display = "none";
-          // Restore hidden comments too
+          if (!hiddenThreads.has(c)) {
+            c.style.display = "none";
+            hiddenThreads.add(c);
+          }
           highlightElement(contentString, "");
         }
       });
+    hasActiveFilter = active;
   }
 
-  let disconnect: (() => void) | null = null;
+  // Becomes true once the comment-search input has been mounted into the
+  // YouTube comments tree. Until then, running observeNodeAdd is pointless
+  // (search() would only find comments that aren't there yet anyway, and we'd
+  // burn CPU on every YouTube DOM mutation).
+  let isSearchMounted = $state(false);
 
-  const setUpObserve = () => observeNodeAdd(search);
-
+  // Single source of truth for the observer. Effect re-runs whenever its
+  // reactive deps change and the returned cleanup runs before re-creation,
+  // so we can't double-create or leak.
   $effect(() => {
-    if (isCommentSearchOn) {
-      disconnect = setUpObserve();
-    } else {
-      disconnect?.();
-    }
+    if (!isCommentSearchOn || !isSearchMounted) return;
+    const cleanup = observeNodeAdd(search);
+    return () => cleanup();
   });
 
   async function setUpSearch() {
@@ -131,20 +170,11 @@
     commentShow = true;
     ytdComments.style.position = "relative";
     ytdComments.prepend(search);
-
-    if (isCommentSearchOn) {
-      disconnect = setUpObserve();
-    }
+    isSearchMounted = true;
   }
 
   onMount(() => {
-    // console.log("Current UI Language:", browser.i18n.getUILanguage());
     setUpSearch();
-  });
-
-  onDestroy(() => {
-    disconnect?.();
-    disconnect = null;
   });
 </script>
 

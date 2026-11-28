@@ -1,51 +1,70 @@
-export function observeNodeAdd(callback: () => void) {
-  let needCheck = true;
+const DEFAULT_THROTTLE_MS = 250;
+
+/**
+ * Watch document.body for childList mutations and run `callback` after the
+ * next animation frame, but at most once per `throttleMs`.
+ *
+ * Why throttle: YouTube's player mutates body+subtree every frame (progress
+ * bar, time text, etc.), so a per-mutation RAF dispatch ends up running
+ * callback at ~60Hz. For ad removal / comment search, ~4Hz is plenty.
+ */
+export function observeNodeAdd(
+  callback: () => void,
+  throttleMs: number = DEFAULT_THROTTLE_MS
+) {
   let isRunning = true;
   let rafId: number | null = null;
-  let observer: MutationObserver;
+  let timerId: ReturnType<typeof setTimeout> | null = null;
+  let lastRun = 0;
 
-  const observe = () => {
-    observer = new MutationObserver((mutationsList, _observer) => {
-      for (const mutation of mutationsList) {
-        if (mutation.type === "childList") {
-          if (mutation.addedNodes.length) {
-            needCheck = true;
-          }
-        }
-      }
-    });
-
-    observer.observe(document.body, {
-      childList: true, // 监听子元素的添加/删除
-      subtree: true, // 监听整个 DOM 树的变化
-    });
+  const fire = () => {
+    rafId = null;
+    if (!isRunning) return;
+    lastRun = performance.now();
+    callback();
   };
 
-  function checkElement() {
-    // 如果已停止，不再调度下一帧
-    if (!isRunning) {
-      return;
+  const scheduleCheck = () => {
+    if (!isRunning) return;
+    if (rafId !== null || timerId !== null) return;
+    const elapsed = performance.now() - lastRun;
+    if (elapsed >= throttleMs) {
+      rafId = requestAnimationFrame(fire);
+    } else {
+      timerId = setTimeout(() => {
+        timerId = null;
+        if (!isRunning) return;
+        rafId = requestAnimationFrame(fire);
+      }, throttleMs - elapsed);
     }
+  };
 
-    if (needCheck) {
-      callback();
-      needCheck = false;
+  const observer = new MutationObserver((mutationsList) => {
+    for (const mutation of mutationsList) {
+      if (mutation.type === "childList" && mutation.addedNodes.length) {
+        scheduleCheck();
+        return;
+      }
     }
+  });
 
-    rafId = requestAnimationFrame(checkElement);
-  }
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+  });
 
-  observe();
-  checkElement();
+  scheduleCheck();
 
   return () => {
-    // 停止 RAF 循环
     isRunning = false;
     if (rafId !== null) {
       cancelAnimationFrame(rafId);
       rafId = null;
     }
-    // 断开 MutationObserver
+    if (timerId !== null) {
+      clearTimeout(timerId);
+      timerId = null;
+    }
     observer.disconnect();
   };
 }
