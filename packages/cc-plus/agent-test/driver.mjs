@@ -1101,6 +1101,10 @@ async function main() {
       sw = context.serviceWorkers()[0] || (await context.waitForEvent("serviceworker", { timeout: 15000 }));
       extId = new URL(sw.url()).host;
       context.on("serviceworker", (w) => w.on("console", (m) => consoleLog.push(`[sw] ${m.type()}: ${m.text()}`)));
+      // The store rejects packages that request permissions they do not use.
+      const allowed = ["storage", "webRequest", "alarms"];
+      const extra = manifest.permissions.filter((p) => !allowed.includes(p));
+      assert(extra.length === 0, `manifest requests permissions the extension does not use: ${extra.join(",")}`);
       return { extId, version: manifest.version, permissions: manifest.permissions.join(",") };
     });
     if (!sw) throw new Error("extension service worker never started");

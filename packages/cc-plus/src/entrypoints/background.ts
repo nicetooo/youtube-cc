@@ -30,14 +30,8 @@ export default defineBackground(() => {
     { urls: ["*://www.youtube.com/*"] }
   );
 
-  // 只注册一次 tabs.onUpdated 监听器
-  chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-    // 只发送给对应 tab 的 port
-    const port = ports.get(tabId);
-    if (port) {
-      handleUrlUpdate(tabId, changeInfo, tab, port);
-    }
-  });
+  // URL changes are detected in the page itself (shared/utils/bg-channel.ts),
+  // so the background does not watch tabs and needs no "tabs" permission.
 
   // 处理连接和断开
   chrome.runtime.onConnect.addListener((port) => {
@@ -63,24 +57,6 @@ function handleRequest(
       port.postMessage({
         type: "timedtext_url",
         url: details.url,
-      });
-    } catch {
-      // port 可能已断开，忽略错误
-    }
-  }
-}
-
-function handleUrlUpdate(
-  _tabId: number,
-  changeInfo: chrome.tabs.TabChangeInfo,
-  _tab: chrome.tabs.Tab,
-  port: chrome.runtime.Port
-) {
-  if (changeInfo.url) {
-    try {
-      port.postMessage({
-        type: "url_change",
-        url: changeInfo.url,
       });
     } catch {
       // port 可能已断开，忽略错误

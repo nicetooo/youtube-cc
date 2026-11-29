@@ -66,7 +66,6 @@ export function createBackgroundChannel(): BackgroundChannel {
     }
     port.onMessage.addListener((message) => {
       checkUrl();
-      if (message?.type === "url_change") return; // covered by checkUrl()
       emit(message);
     });
     port.onDisconnect.addListener(() => {

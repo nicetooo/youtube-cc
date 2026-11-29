@@ -9,7 +9,7 @@ export default defineConfig({
   manifest: {
     name: "__MSG_extName__",
     description: "__MSG_extDescription__",
-    permissions: ["storage", "webRequest", "tabs", "alarms"],
+    permissions: ["storage", "webRequest", "alarms"],
     host_permissions: ["*://www.youtube.com/*"],
     default_locale: "en",
   },
