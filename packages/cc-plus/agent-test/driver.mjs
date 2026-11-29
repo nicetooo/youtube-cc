@@ -699,10 +699,18 @@ async function suiteAds() {
     assert(typed === "x", `typing in a text field was swallowed (field has ${JSON.stringify(typed)})`);
     return { characterTyped: true };
   });
-  await inputCase("fallback-seek", { trustedOnly: true }, () => page.keyboard.press("a"), (i) => {
-    assert(i.clicks.join() === "untrusted", `clicks: ${i.clicks.join()}`);
-    assert(i.endedBy === "seek", `ended by ${i.endedBy}, expected the seek fallback`);
-    return { syntheticClickIgnoredByPlayer: true };
+  await step("C.skip-on-input.no-seek-when-click-ignored", async () => {
+    // The player ignores the synthetic click: the ad must stay. Seeking it to
+    // its end is what gets users penalised, so there is no such fallback.
+    await startAd({ trustedOnly: true });
+    await page.keyboard.press("a");
+    const stays = await staysFalse(async () => !(await adActive()), 1500);
+    const info = await adInfo();
+    assert(info.clicks.join() === "untrusted", `clicks: ${info.clicks.join()}`);
+    assert(stays, `the ad was ended by ${info.endedBy} although the player ignored the click`);
+    await mock(page, "(m.cancelAd(), true)");
+    await sleep(800);
+    return { adKept: true, clicks: info.clicks };
   });
   await inputCase("direct-button-click", { trustedOnly: true }, () => page.locator(".ytp-skip-ad-button").click(), (i) => {
     assert(i.endedBy === "click-trusted" && i.clicks.at(-1) === "trusted", `button click was interfered with: ${JSON.stringify(i.clicks)} / ${i.endedBy}`);
@@ -818,6 +826,33 @@ async function suiteLayout() {
     return { appliedOnLoadMs: ms };
   });
 
+  await step("D.wide-screen-fullscreen", async () => {
+    // Wide screen sizes the video as "height 100%, width by aspect ratio".
+    // In fullscreen on a screen that is not 16:9 that is wider than the
+    // screen, so the picture was cropped. The video must stay on screen.
+    await patchSettings({ wideScreen: true });
+    await waitFor(async () => (await layout()).videoInline === "fit-content|100%", 6000, "wide screen applied");
+    const rect = () => page.evaluate(() => { const b = document.querySelector("video.html5-main-video").getBoundingClientRect(); const v = document.querySelector("video.html5-main-video"); return { box: [b.left, b.top, b.right, b.bottom].map(Math.round), win: [innerWidth, innerHeight], fs: !!document.fullscreenElement, inline: v.getAttribute("style"), fit: v.style.objectFit }; });
+    await page.evaluate(() => document.getElementById("movie_player").addEventListener("click", () => document.documentElement.requestFullscreen(), { once: true }));
+    await page.locator("#movie_player").click({ position: { x: 40, y: 40 } });
+    await waitFor(async () => (await rect()).fs, 4000, "fullscreen entered");
+    await sleep(600);
+    const full = await rect();
+    assert(full.win[0] / full.win[1] < 16 / 9 - 0.05, `test window ${full.win.join("×")} is 16:9 or wider, the overflow cannot show`);
+    const fits = full.box[0] >= 0 && full.box[1] >= 0 && full.box[2] <= full.win[0] && full.box[3] <= full.win[1];
+    assert(fits, `video ${JSON.stringify(full.box)} sticks out of the ${full.win.join("×")} screen in fullscreen (${full.inline})`);
+    await page.evaluate(() => document.exitFullscreen());
+    await waitFor(async () => !(await rect()).fs, 4000, "fullscreen left");
+    await sleep(600);
+    const back = await rect();
+    assert((await layout()).videoInline === "fit-content|100%" && back.fit === "", `wide screen not re-applied after fullscreen: ${back.inline}`);
+    await patchSettings({ wideScreen: false });
+    await sleep(600);
+    const off = await rect();
+    assert(!off.inline, `inline styles left on the video after turning wide screen off: ${off.inline}`);
+    return { screen: full.win.join("×"), videoInFullscreen: full.box, fullscreenStyle: full.inline, reappliedAfterExit: true };
+  });
+
   await step("D.side-comment", async () => {
     await sleep(300);
     const before = await layout();
@@ -926,11 +961,40 @@ async function suiteLive() {
 }
 
 // ─────────────────────────────── G. popup ───────────────────────────────────
+// ───────────────────── H. background worker restart ─────────────────────
+// MV3 service workers get stopped when idle (and restarted on extension
+// reload). The page must keep following navigation afterwards.
+async function suiteWorkerRestart() {
+  await resetStorage({ settings: { caption: true }, isExpand: true });
+  const page = await openWatch("H");
+  const first = () => page.evaluate(() => document.querySelector("#caption-list .caption-line .text")?.textContent.trim() ?? null);
+  await waitLines(page, seed.captions);
+
+  await step("H.navigate-after-worker-stop", async () => {
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("ServiceWorker.enable");
+    await cdp.send("ServiceWorker.stopAllWorkers");
+    await cdp.detach();
+    await sleep(1000);
+    const t0 = Date.now();
+    await mock(page, `(m.navigate("/watch?v=${seed.video2Id}"), true)`);
+    await waitFor(async () => (await lineCount(page)) === seed.video2Captions && /^v2 line 0\b/.test((await first()) || ""), 10000, `second video's captions after the worker was stopped (panel shows ${await lineCount(page)} lines, first: ${JSON.stringify(await first())})`);
+    return { lines: seed.video2Captions, first: await first(), switchMs: Date.now() - t0 };
+  });
+
+  await step("H.navigate-again", async () => {
+    await mock(page, `(m.navigate("/watch?v=${seed.videoId}"), true)`);
+    await waitFor(async () => (await lineCount(page)) === seed.captions && !/^v2 /.test((await first()) || ""), 10000, "first video's captions after navigating back");
+    return { lines: seed.captions, first: await first() };
+  });
+  await closePages();
+}
+
 async function suitePopup() {
   await resetStorage({ settings: { caption: true }, isExpand: true });
   const page = await openWatch("G");
   await waitLines(page, seed.captions);
-  const KEYS = ["caption", "wideScreen", "removeAds", "enlargeSkipButton", "skipAdOnInput", "skipAd", "sideComment", "commentSearch"];
+  const KEYS = ["caption", "wideScreen", "removeAds", "enlargeSkipButton", "skipAdOnInput", "sideComment", "commentSearch"];
 
   await step("G.popup-toggles", async () => {
     const popup = await openPage(`chrome-extension://${extId}/popup.html`, "popup");
@@ -1009,6 +1073,7 @@ const SUITES = [
   ["E", suiteNavigation],
   ["F", suiteLive],
   ["G", suitePopup],
+  ["H", suiteWorkerRestart],
 ];
 
 async function main() {

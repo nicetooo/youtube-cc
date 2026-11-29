@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { BackgroundChannel } from "@/shared/utils/bg-channel";
   import { onMount, onDestroy } from "svelte";
   import { waitFor } from "@/shared/utils/wait";
 
@@ -7,7 +8,7 @@
     port,
   }: {
     isSideComment: boolean;
-    port: chrome.runtime.Port;
+    port: BackgroundChannel;
   } = $props();
 
   let captionListHeight = $state(0);

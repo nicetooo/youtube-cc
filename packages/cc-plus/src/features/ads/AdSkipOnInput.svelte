@@ -29,11 +29,8 @@
   } = $props();
 
   const PLAYER_SELECTOR = "#movie_player";
-  const VIDEO_SELECTOR = "video.html5-main-video";
   /** Ignore further inputs for this long after a skip was triggered. */
   const COOLDOWN_MS = 500;
-  /** If the ad is still there this long after .click(), seek to its end. */
-  const FALLBACK_DELAY_MS = 250;
   /** Swallow the rest of a pointer gesture (mouseup/click) for this long. */
   const GESTURE_SWALLOW_MS = 700;
   /**
@@ -67,11 +64,10 @@
     | null = null;
 
   let lastSkipAt = 0;
-  /** Media events caused by our own skip (seek → pause/ended) are not input. */
+  /** Media events caused by our own skip (ad ends → pause/play) are not input. */
   let ignoreMediaUntil = 0;
   let swallowGestureUntil = 0;
   let lastMoveCheckAt = 0;
-  let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
 
   function isVisible(el: HTMLElement): boolean {
     if (!el.isConnected) return false;
@@ -104,25 +100,15 @@
   }
 
   /**
-   * Click the skip button. YouTube may ignore synthetic (isTrusted=false)
-   * clicks, so if the button is still showing shortly after, fall back to
-   * seeking the ad to its end — safe because a visible skip button means the
-   * ad is skippable.
+   * Click the skip button — the same thing the user would do, and the only
+   * thing this feature does. If YouTube ignores the synthetic click the ad
+   * simply stays. Never seek or speed up the ad video here: forcing an ad to
+   * its end is what gets users penalised by YouTube.
    */
   function skip(button: HTMLElement) {
     lastSkipAt = performance.now();
     ignoreMediaUntil = lastSkipAt + 1500;
     button.click();
-
-    if (fallbackTimer) clearTimeout(fallbackTimer);
-    fallbackTimer = setTimeout(() => {
-      fallbackTimer = null;
-      if (!isSkipOnInputOn || !getVisibleSkipButton()) return;
-      const video = document.querySelector<HTMLVideoElement>(VIDEO_SELECTOR);
-      if (video && Number.isFinite(video.duration) && video.duration > 0) {
-        video.currentTime = video.duration;
-      }
-    }, FALLBACK_DELAY_MS);
   }
 
   function justSkipped(): boolean {
@@ -237,10 +223,6 @@
     }
     for (const type of MEDIA_EVENTS) {
       document.removeEventListener(type, onMediaEvent, true);
-    }
-    if (fallbackTimer) {
-      clearTimeout(fallbackTimer);
-      fallbackTimer = null;
     }
     swallowGestureUntil = 0;
   }

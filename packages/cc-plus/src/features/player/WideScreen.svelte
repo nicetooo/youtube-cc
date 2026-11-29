@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { BackgroundChannel } from "@/shared/utils/bg-channel";
   import { onMount, onDestroy } from "svelte";
   import { waitFor } from "@/shared/utils/wait";
 
@@ -7,7 +8,7 @@
     port,
   }: {
     isWideScreenOn: boolean;
-    port: chrome.runtime.Port;
+    port: BackgroundChannel;
   } = $props();
   let video: HTMLVideoElement | undefined = $state();
 
@@ -33,8 +34,42 @@
     }
   }
 
+  function isFullscreen() {
+    return !!document.fullscreenElement;
+  }
+
+  /**
+   * Fullscreen: "height 100%, width by aspect ratio" overflows any screen that
+   * is not exactly the video's shape (e.g. 16:10), cropping the picture. Fill
+   * the screen and let object-fit letterbox instead. We size it ourselves
+   * because the player does not rewrite a size it believes is already set.
+   */
+  function applyFullscreenSize() {
+    if (!video) return;
+    setStyle(video, "width", "100%");
+    setStyle(video, "height", "100%");
+    setStyle(video, "left", "0px");
+    setStyle(video, "top", "0px");
+    setStyle(video, "object-fit", "contain");
+  }
+
+  function onFullscreenChange() {
+    if (!isWideScreenOn || !video) return;
+    if (!isFullscreen()) {
+      // Back to the page: drop the fullscreen-only override; the player
+      // repositions (left/top) on its own resize.
+      video.style.removeProperty("object-fit");
+      saved = saved.filter((s) => !(s.el === video && s.prop === "object-fit"));
+    }
+    applyVideoSize();
+  }
+
   function applyVideoSize() {
     if (!video || !chromeBottom || !videoContainer || !isWideScreenOn) {
+      return;
+    }
+    if (isFullscreen()) {
+      applyFullscreenSize();
       return;
     }
     setStyle(video, "width", "fit-content");
@@ -69,6 +104,10 @@
 
     timeUpdateHandler = () => {
       if (!video || !isWideScreenOn) {
+        return;
+      }
+      if (isFullscreen()) {
+        applyFullscreenSize();
         return;
       }
       setStyle(video, "width", "fit-content");
@@ -141,6 +180,7 @@
   });
 
   onDestroy(() => {
+    document.removeEventListener("fullscreenchange", onFullscreenChange);
     // 清理 port 监听器
     if (portMessageHandler) {
       port.onMessage.removeListener(portMessageHandler);
@@ -171,6 +211,7 @@
       }
     };
     port.onMessage.addListener(portMessageHandler);
+    document.addEventListener("fullscreenchange", onFullscreenChange);
 
     setUp();
   });

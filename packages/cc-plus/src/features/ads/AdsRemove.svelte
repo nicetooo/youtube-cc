@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { BackgroundChannel } from "@/shared/utils/bg-channel";
   import { onMount, onDestroy } from "svelte";
   import { observeNodeAdd } from "@/shared/utils/observe";
   import { getAdSelectors, SELECTORS_STORAGE_KEY } from "./ad-selectors";
@@ -7,11 +8,16 @@
     isAdRemoveOn,
   }: {
     isAdRemoveOn: boolean;
-    port: chrome.runtime.Port;
+    port: BackgroundChannel;
   } = $props();
 
   let selectors = $state<any>(null);
-  let storageChangeHandler: ((changes: { [key: string]: chrome.storage.StorageChange }, area: string) => void) | null = null;
+  let storageChangeHandler:
+    | ((
+        changes: { [key: string]: chrome.storage.StorageChange },
+        area: string
+      ) => void)
+    | null = null;
 
   const removeElements = (selectorsList: string[]) => {
     if (!selectorsList) return;

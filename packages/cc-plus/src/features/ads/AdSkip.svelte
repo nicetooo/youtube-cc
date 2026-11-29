@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { BackgroundChannel } from "@/shared/utils/bg-channel";
   import { onMount, onDestroy } from "svelte";
   import { waitFor } from "@/shared/utils/wait";
 
@@ -9,12 +10,17 @@
     port,
   }: {
     isAdSkipOn: boolean;
-    port: chrome.runtime.Port;
+    port: BackgroundChannel;
   } = $props();
   let video: HTMLVideoElement | undefined = $state();
   let selectors = $state<any>(null);
   let timeUpdateHandler: (() => void) | null = null;
-  let storageChangeHandler: ((changes: { [key: string]: chrome.storage.StorageChange }, area: string) => void) | null = null;
+  let storageChangeHandler:
+    | ((
+        changes: { [key: string]: chrome.storage.StorageChange },
+        area: string
+      ) => void)
+    | null = null;
   let portMessageHandler: ((message: any) => void) | null = null;
 
   const onTimeUpdate = () => {

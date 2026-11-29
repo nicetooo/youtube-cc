@@ -28,6 +28,8 @@ export interface AppStoreState {
 // Default settings
 const defaultSettings: ExtensionSettings = {
   caption: false,
+  // Deliberately has no popup switch: auto-skipping ads gets users penalised
+  // by YouTube. Do not expose it in the UI.
   skipAd: false,
   removeAds: true,
   wideScreen: false,

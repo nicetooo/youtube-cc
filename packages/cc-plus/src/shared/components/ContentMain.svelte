@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, onDestroy } from "svelte";
+  import { createBackgroundChannel } from "@/shared/utils/bg-channel";
   import AdSkip from "@/features/ads/AdSkip.svelte";
   import AdSkipEnlarge from "@/features/ads/AdSkipEnlarge.svelte";
   import AdSkipOnInput from "@/features/ads/AdSkipOnInput.svelte";
@@ -14,7 +15,8 @@
   } from "@/shared/stores/settings.svelte";
   import CommentSearch from "@/features/comments/CommentSearch.svelte";
 
-  const port = chrome.runtime.connect();
+  // Not a raw runtime port: see bg-channel.ts for why.
+  const port = createBackgroundChannel();
 
   $inspect({
     $appStore,
@@ -22,6 +24,10 @@
 
   onMount(() => {
     subscribeStorageChange();
+  });
+
+  onDestroy(() => {
+    port.close();
   });
 
   function handleFontSizeChange(size: number) {
@@ -66,8 +72,7 @@
     <AdSkipEnlarge
       isEnlargeSkipButtonOn={$appStore.settings.enlargeSkipButton ?? false}
     ></AdSkipEnlarge>
-    <AdSkipOnInput
-      isSkipOnInputOn={$appStore.settings.skipAdOnInput ?? false}
+    <AdSkipOnInput isSkipOnInputOn={$appStore.settings.skipAdOnInput ?? false}
     ></AdSkipOnInput>
     <CommentSearch
       isCommentSearchOn={$appStore.settings.commentSearch}

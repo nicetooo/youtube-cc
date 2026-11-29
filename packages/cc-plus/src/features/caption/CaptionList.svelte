@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { BackgroundChannel } from "@/shared/utils/bg-channel";
   import { onMount, onDestroy } from "svelte";
   import { waitFor } from "@/shared/utils/wait";
   import { throttle } from "lodash-es";
@@ -39,7 +40,7 @@
     onLangChange,
   }: {
     isCaptionOn: boolean;
-    port: chrome.runtime.Port;
+    port: BackgroundChannel;
     fontSize?: number;
     onFontSizeChange?: (size: number) => void;
     preferredPrimaryLang?: string;
@@ -389,9 +390,13 @@
 
     // Capture URL for the async request (may change before queue processes)
     const urlToFetch = timedtextUrl.toString();
+    // ...and the video it belongs to: a result that arrives after the user
+    // moved on must not be shown on the next video.
+    const forVideo = videoId;
 
     // Enqueue the network request to prevent concurrent requests (429)
     enqueueRequest(async () => {
+      if (videoId !== forVideo) return;
       // Double-check cache (might have been populated by another request)
       if (cacheKey) {
         const cached = cacheGet(cacheKey);
@@ -414,6 +419,7 @@
           return;
         }
         const text = await res.text();
+        if (videoId !== forVideo) return;
         caption = text;
         // Cache on success (LRU)
         if (cacheKey && text) {
@@ -447,9 +453,11 @@
 
     // Capture URL for the async request (may change before queue processes)
     const urlToFetch = secondTimedtextUrl.toString();
+    const forVideo = videoId;
 
     // Enqueue the network request to prevent concurrent requests (429)
     enqueueRequest(async () => {
+      if (videoId !== forVideo) return;
       // Double-check cache (might have been populated by another request)
       if (cacheKey) {
         const cached = cacheGet(cacheKey);
@@ -475,6 +483,7 @@
           return;
         }
         const text = await res.text();
+        if (videoId !== forVideo) return;
         secondCaption = text;
         // Cache on success (LRU)
         if (cacheKey && text) {
@@ -933,6 +942,8 @@
       console.log("[CaptionList] onMessage", message);
       switch (message.type) {
         case "url_change": {
+          // Requests still waiting belong to the page we just left.
+          requestQueue = [];
           timedtextUrl = null;
           secondTimedtextUrl = null;
           caption = "";

@@ -131,6 +131,9 @@ const STYLE = `
   #secondary { width:402px; flex:none; }
   #movie_player { position:relative; background:#000; height:480px; }
   .html5-video-container { width:640px; height:360px; }
+  /* Fullscreen like the real player: the player covers the screen and the video is absolutely positioned inside it. */
+  :fullscreen #movie_player { position:fixed; inset:0; height:auto; z-index:9999; }
+  :fullscreen .html5-main-video { position:absolute; }
   video { display:block; width:640px; height:360px; background:#111; }
   .ytp-chrome-bottom { position:absolute; left:12px; bottom:0; width:300px; height:24px; }
   .ytp-ad-player-overlay-layout { position:absolute; inset:0; background:rgba(120,90,0,.35); }
