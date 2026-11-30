@@ -169,7 +169,7 @@ async function suiteFresh() {
 
   await step("A.fresh-defaults", async () => {
     const [s] = await waitFor(getSettings, 5000, "settings written to storage on first run");
-    const expect = { caption: false, skipAd: false, removeAds: true, wideScreen: false, sideComment: false, commentSearch: true, captionFontSize: 14, enlargeSkipButton: false, skipAdOnInput: false, captionPrimaryLang: "", captionSecondaryLang: "" };
+    const expect = { caption: false, skipAd: false, removeAds: true, wideScreen: false, sideComment: false, commentSearch: true, captionFontSize: 14, enlargeSkipButton: false, captionPrimaryLang: "", captionSecondaryLang: "" };
     for (const [k, v] of Object.entries(expect)) assert(s[k] === v, `default ${k} should be ${JSON.stringify(v)}, got ${JSON.stringify(s[k])}`);
     await waitFor(() => page.evaluate(() => document.querySelectorAll("ytd-ad-slot-renderer, #player-ads").length === 0), 5000, "ads removed by default");
     await waitFor(() => page.locator("#comment-search input").isVisible(), 5000, "comment search visible by default");
@@ -623,147 +623,24 @@ async function suiteAds() {
     return { normal: `${small.w}×${small.h}`, enlarged: `${big.w}×${big.h}`, player: `${player.w}×${player.h}` };
   });
 
-  // ---- new feature: skip on any input ----
-  await step("C.skip-on-input.off", async () => {
+  // "Skip ad on any input" was removed: it clicked the skip button from
+  // script, which YouTube treats as ad blocking. Nothing may skip an ad on the
+  // user's behalf, even with the old setting still in storage.
+  await step("C.no-scripted-skip", async () => {
+    await patchSettings({ skipAdOnInput: true });
     await startAd();
-    await page.keyboard.press("a");
     const p = await playerPoint();
-    await page.mouse.click(p.x, p.y);
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.move(p.x + 40, p.y + 30, { steps: 5 });
     await page.mouse.wheel(0, 50);
-    const stays = await staysFalse(async () => !(await adActive()), 900);
-    const info = await adInfo();
-    assert(stays, `ad was skipped (${info.endedBy}) although the feature is off`);
-    assert(info.keys.includes("a") && info.playerClicks === 1, `page input was altered while the feature is off: ${JSON.stringify(info)}`);
-    await mock(page, "(m.cancelAd(), true)");
-    return { adKept: true, keyReachedPage: true, clickReachedPlayer: true };
-  });
-
-  await patchSettings({ skipAdOnInput: true });
-  await sleep(300);
-
-  const inputCase = (name, opts, act, check) =>
-    step(`C.skip-on-input.${name}`, async () => {
-      await startAd(opts);
-      const t0 = Date.now();
-      await act();
-      await waitFor(async () => !(await adActive()), 3000, "ad skipped");
-      const ms = Date.now() - t0;
-      await sleep(350); // let any leaked click / key side effect land
-      const info = await adInfo();
-      const extra = (await check?.(info)) ?? {};
-      assert(!info.paused, `video is paused after the skip (${name})`);
-      return { skippedBy: info.endedBy, ms, ...extra };
-    });
-
-  await inputCase("key", {}, () => page.keyboard.press("a"), (i) => {
-    assert(i.endedBy === "click-untrusted", `ended by ${i.endedBy}`);
-    assert(!i.keys.includes("a"), "the key also reached the page's shortcut handler");
-    return { keySwallowed: true };
-  });
-  await inputCase("space", {}, () => page.keyboard.press("Space"), (i) => {
-    assert(!i.keys.includes(" "), "Space also reached the player (would pause the video)");
-    return { keySwallowed: true, videoKeptPlaying: true };
-  });
-  await inputCase("modifier-combo", {}, () => page.keyboard.press("Control+b"), (i) => {
-    assert(i.keys.includes("b"), "Ctrl+B should not be swallowed");
-    return { passedThrough: true };
-  });
-  await inputCase("click-in-player", {}, async () => { const p = await playerPoint(); await page.mouse.click(p.x, p.y); }, (i) => {
-    assert(i.playerClicks === 0, `the click also reached the player ${i.playerClicks}× (would pause the video)`);
-    assert(i.clicks.length === 1, `skip button clicked ${i.clicks.length}×`);
-    return { clickSwallowed: true, videoKeptPlaying: true };
-  });
-  await step("C.skip-on-input.click-outside-player", async () => {
-    await startAd();
-    await page.evaluate(() => { window.__h1Clicks = 0; document.querySelector("h1").addEventListener("click", () => window.__h1Clicks++, { once: true }); });
-    await page.locator("h1").click();
-    await waitFor(async () => !(await adActive()), 3000, "ad skipped");
-    const h1Clicks = await page.evaluate(() => window.__h1Clicks);
-    assert(h1Clicks === 1, "a click outside the player was swallowed");
-    return { skippedBy: (await adInfo()).endedBy, pageStillGotTheClick: true };
-  });
-  await inputCase("wheel", {}, () => page.mouse.wheel(0, 80));
-  await inputCase("mouse-move", {}, async () => { const p = await playerPoint(); await page.mouse.move(p.x + 60, p.y + 40, { steps: 5 }); }, (i) => {
-    assert(i.endedBy === "click-untrusted", `ended by ${i.endedBy}`);
-    assert(i.playerClicks === 0, "mouse movement produced a player click");
-    return { moveOnly: true, videoKeptPlaying: true };
-  });
-  await inputCase("move-then-key", {}, async () => { const p = await playerPoint(); await page.mouse.move(p.x - 30, p.y, { steps: 3 }); await sleep(150); await page.keyboard.press("Space"); }, (i) => {
-    assert(!i.keys.includes(" "), "Space right after a move-skip reached the player (would pause the video)");
-    return { lateKeySwallowed: true };
-  });
-  await inputCase("media-pause", {}, () => mock(page, "(v.pause(), true)"), () => ({ note: "simulated with video.pause(): what a hardware/Bluetooth play-pause key results in" }));
-  await inputCase("media-volume", {}, () => mock(page, "(v.volume = 0.4, true)"), () => ({ note: "in-page volume change; OS-level volume keys never reach the page" }));
-  await inputCase("typing-in-field", {}, async () => { await page.locator("#contenteditable-root").focus(); await page.keyboard.press("x"); }, async () => {
-    const typed = await page.evaluate(() => { const el = document.getElementById("contenteditable-root"); const t = el.textContent; el.textContent = ""; el.blur(); return t; });
-    assert(typed === "x", `typing in a text field was swallowed (field has ${JSON.stringify(typed)})`);
-    return { characterTyped: true };
-  });
-  await step("C.skip-on-input.no-seek-when-click-ignored", async () => {
-    // The player ignores the synthetic click: the ad must stay. Seeking it to
-    // its end is what gets users penalised, so there is no such fallback.
-    await startAd({ trustedOnly: true });
     await page.keyboard.press("a");
-    const stays = await staysFalse(async () => !(await adActive()), 1500);
-    const info = await adInfo();
-    assert(info.clicks.join() === "untrusted", `clicks: ${info.clicks.join()}`);
-    assert(stays, `the ad was ended by ${info.endedBy} although the player ignored the click`);
-    await mock(page, "(m.cancelAd(), true)");
-    await sleep(800);
-    return { adKept: true, clicks: info.clicks };
-  });
-  await inputCase("direct-button-click", { trustedOnly: true }, () => page.locator(".ytp-skip-ad-button").click(), (i) => {
-    assert(i.endedBy === "click-trusted" && i.clicks.at(-1) === "trusted", `button click was interfered with: ${JSON.stringify(i.clicks)} / ${i.endedBy}`);
-    return { nativeClickUntouched: true };
-  });
-  await inputCase("enter-on-focused-button", { trustedOnly: true }, async () => { await page.locator(".ytp-skip-ad-button").focus(); await page.keyboard.press("Enter"); }, (i) => {
-    assert(i.endedBy === "click-trusted", `ended by ${i.endedBy}`);
-    return { nativeActivation: true };
+    const kept = await staysFalse(async () => !(await adActive()), 1500);
+    assert(kept, `ad was skipped without a real click on the skip button: ${JSON.stringify(await adInfo())}`);
+    await mock(page, "(m.cancelAd(), v.muted = true, v.play(), true)");
+    return { adKept: true };
   });
 
-  await step("C.skip-on-input.unskippable-ad", async () => {
-    await startAd({ skippable: false });
-    await page.keyboard.press("a");
-    const p = await playerPoint();
-    await page.mouse.click(p.x, p.y);
-    await sleep(150);
-    await mock(page, "(v.play(), true)");
-    const stays = await staysFalse(async () => !(await adActive()), 900);
-    const info = await adInfo();
-    assert(stays, `an ad without a skip button was skipped (${info.endedBy})`);
-    assert(info.keys.includes("a") && info.playerClicks === 1, `input was swallowed with no skip button showing: ${JSON.stringify({ keys: info.keys, playerClicks: info.playerClicks })}`);
-    await mock(page, "(m.cancelAd(), true)");
-    return { adKept: true, inputUntouched: true };
-  });
-
-  await step("C.skip-on-input.hidden-button", async () => {
-    await startAd({ hidden: true });
-    await page.keyboard.press("a");
-    const stays = await staysFalse(async () => !(await adActive()), 900);
-    assert(stays, "ad skipped while the skip button was still hidden (countdown)");
-    assert((await adInfo()).keys.includes("a"), "key swallowed while the skip button was hidden");
-    await mock(page, "(m.showSkipButton(), true)");
-    await page.keyboard.press("a");
-    const [, ms] = await waitFor(async () => !(await adActive()), 3000, "ad skipped once the button shows");
-    return { waitsForButton: true, skipAfterShownMs: ms };
-  });
-
-  await step("C.skip-on-input.no-ad", async () => {
-    // Normal playback must be completely unaffected.
-    await sleep(600);
-    await mock(page, "(m.pageKeydowns.length = 0, m.playerClicks = 0, v.play(), true)");
-    await sleep(200);
-    await page.keyboard.press("m");
-    const p = await playerPoint();
-    await page.mouse.click(p.x, p.y);
-    await sleep(200);
-    const info = await adInfo();
-    assert(info.keys.includes("m") && info.playerClicks === 1 && info.paused, `input altered during normal playback: ${JSON.stringify({ keys: info.keys, playerClicks: info.playerClicks, paused: info.paused })}`);
-    await mock(page, "(v.muted = true, v.play(), true)");
-    return { keysAndClicksUntouched: true };
-  });
-
-  await step("C.skip-on-input.with-enlarge", async () => {
+  await step("C.enlarge-skip-button.real-click", async () => {
     await patchSettings({ enlargeSkipButton: true });
     await startAd({ trustedOnly: true });
     await waitFor(() => page.evaluate(() => !!document.getElementById("ccplus-enlarge-skip-button-style")), 3000, "enlarge style");
@@ -994,7 +871,7 @@ async function suitePopup() {
   await resetStorage({ settings: { caption: true }, isExpand: true });
   const page = await openWatch("G");
   await waitLines(page, seed.captions);
-  const KEYS = ["caption", "wideScreen", "removeAds", "enlargeSkipButton", "skipAdOnInput", "sideComment", "commentSearch"];
+  const KEYS = ["caption", "wideScreen", "removeAds", "enlargeSkipButton", "sideComment", "commentSearch"];
 
   await step("G.popup-toggles", async () => {
     const popup = await openPage(`chrome-extension://${extId}/popup.html`, "popup");
@@ -1022,7 +899,7 @@ async function suitePopup() {
     }
     await popup.screenshot({ path: join(OUT_DIR, "shot-popup.png") });
     await popup.close();
-    return { switches: KEYS.length, version, newSwitchLabel: labels[4], labels: labels.join(" / ") };
+    return { switches: KEYS.length, version, labels: labels.join(" / ") };
   });
 
   await step("G.popup-live-sync", async () => {
@@ -1042,7 +919,8 @@ async function suitePopup() {
 
   await step("G.upgrade-from-old-settings", async () => {
     // Storage as an older version left it: none of the newer fields exist.
-    const legacy = { caption: true, skipAd: false, removeAds: true, wideScreen: false, sideComment: false, commentSearch: true };
+    // skipAd left on by a build that briefly had a switch for it.
+    const legacy = { caption: true, skipAd: true, removeAds: true, wideScreen: false, sideComment: false, commentSearch: true };
     await resetStorage({ settings: legacy, isExpand: true });
     const p = await openWatch("G-upgrade");
     await waitLines(p, seed.captions);
@@ -1051,16 +929,11 @@ async function suitePopup() {
     await mock(p, "(m.startAd(), true)");
     await p.keyboard.press("a");
     const adKept = await staysFalse(async () => !(await mock(p, "m.ad.active")), 800);
-    assert(adKept, "skip-on-input is active for an upgraded user who never enabled it");
+    assert(adKept, "ad was skipped for a user whose storage still had skipAd on");
     await mock(p, "(m.cancelAd(), true)");
-    const popup = await openPage(`chrome-extension://${extId}/popup.html`, "popup");
-    await popup.locator("main button").first().waitFor({ timeout: 5000 });
-    await sleep(400);
-    const newOff = await popup.locator("main button").nth(4).locator("div.rounded-full").first().getAttribute("class");
-    assert(!newOff.includes("--cc-accent"), "new switch shows ON for an upgraded user");
     const s = await getSettings();
-    await popup.close();
-    return { fontSizeDefault: fontSize, newFeatureOff: true, storedSkipAdOnInput: s.skipAdOnInput ?? null, storedKeys: Object.keys(s).length };
+    assert(s.skipAd === false, `stored skipAd was not reset: ${s.skipAd}`);
+    return { fontSizeDefault: fontSize, staleSkipAdReset: true, storedKeys: Object.keys(s).length };
   });
   await closePages();
 }

@@ -3,7 +3,6 @@
   import { createBackgroundChannel } from "@/shared/utils/bg-channel";
   import AdSkip from "@/features/ads/AdSkip.svelte";
   import AdSkipEnlarge from "@/features/ads/AdSkipEnlarge.svelte";
-  import AdSkipOnInput from "@/features/ads/AdSkipOnInput.svelte";
   import AdsRemove from "@/features/ads/AdsRemove.svelte";
   import CaptionList from "@/features/caption/CaptionList.svelte";
   import SideComment from "@/features/comments/SideComment.svelte";
@@ -72,8 +71,6 @@
     <AdSkipEnlarge
       isEnlargeSkipButtonOn={$appStore.settings.enlargeSkipButton ?? false}
     ></AdSkipEnlarge>
-    <AdSkipOnInput isSkipOnInputOn={$appStore.settings.skipAdOnInput ?? false}
-    ></AdSkipOnInput>
     <CommentSearch
       isCommentSearchOn={$appStore.settings.commentSearch}
       isSideComment={$appStore.settings.sideComment}

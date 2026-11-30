@@ -12,8 +12,6 @@ export interface ExtensionSettings {
   captionFontSize: number;
   // Enlarge skip ad button
   enlargeSkipButton: boolean;
-  // While the skip button is showing, any user input skips the ad
-  skipAdOnInput: boolean;
   // Caption language preferences
   captionPrimaryLang: string;
   captionSecondaryLang: string;
@@ -37,7 +35,6 @@ const defaultSettings: ExtensionSettings = {
   commentSearch: true,
   captionFontSize: 14,
   enlargeSkipButton: false,
-  skipAdOnInput: false,
   captionPrimaryLang: "",
   captionSecondaryLang: "",
 };
@@ -53,12 +50,18 @@ appStore.subscribe(async (value) => {
     /** init populate store with storage */
     const { settings } = await chrome.storage.local.get("settings");
     if (settings) {
+      // Drop the setting of the removed "skip ad on any input" feature.
+      const { skipAdOnInput: _removed, ...stored } = settings;
       /** if has storage populate store with storage */
       appStore.update((v) => {
         return {
           settings: {
             ...v.settings,
-            ...settings,
+            ...stored,
+            // Hidden feature with no switch: never start with it on, so a
+            // leftover `true` cannot keep auto-skipping ads with no way to
+            // turn it off.
+            skipAd: false,
           },
           isStorageLoad: true,
         };
