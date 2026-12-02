@@ -169,7 +169,7 @@ async function suiteFresh() {
 
   await step("A.fresh-defaults", async () => {
     const [s] = await waitFor(getSettings, 5000, "settings written to storage on first run");
-    const expect = { caption: false, skipAd: false, removeAds: true, wideScreen: false, sideComment: false, commentSearch: true, captionFontSize: 14, enlargeSkipButton: false, captionPrimaryLang: "", captionSecondaryLang: "" };
+    const expect = { caption: false, removeAds: true, wideScreen: false, sideComment: false, commentSearch: true, captionFontSize: 14, enlargeSkipButton: false, captionPrimaryLang: "", captionSecondaryLang: "" };
     for (const [k, v] of Object.entries(expect)) assert(s[k] === v, `default ${k} should be ${JSON.stringify(v)}, got ${JSON.stringify(s[k])}`);
     await waitFor(() => page.evaluate(() => document.querySelectorAll("ytd-ad-slot-renderer, #player-ads").length === 0), 5000, "ads removed by default");
     await waitFor(() => page.locator("#comment-search input").isVisible(), 5000, "comment search visible by default");
@@ -592,19 +592,6 @@ async function suiteAds() {
     return { x: b.x + 120, y: b.y + 120 };
   };
 
-  await step("C.auto-skip", async () => {
-    await page.bringToFront();
-    await startAd({ skippable: false });
-    const untouched = await staysFalse(async () => !(await adActive()), 1000);
-    assert(untouched, "ad was skipped although skipAd is off");
-    await patchSettings({ skipAd: true });
-    const [, ms] = await waitFor(async () => !(await adActive()), 4000, "ad skipped by skipAd");
-    const info = await adInfo();
-    assert(info.endedBy === "seek", `ad ended by ${info.endedBy}`);
-    await patchSettings({ skipAd: false });
-    return { offLeavesAd: true, skippedBy: info.endedBy, ms };
-  });
-
   await step("C.enlarge-skip-button", async () => {
     await startAd();
     const rect = () => page.evaluate(() => { const r = document.querySelector(".ytp-skip-ad-button").getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; });
@@ -623,11 +610,15 @@ async function suiteAds() {
     return { normal: `${small.w}×${small.h}`, enlarged: `${big.w}×${big.h}`, player: `${player.w}×${player.h}` };
   });
 
-  // "Skip ad on any input" was removed: it clicked the skip button from
-  // script, which YouTube treats as ad blocking. Nothing may skip an ad on the
-  // user's behalf, even with the old setting still in storage.
+  // Auto-skip and "skip ad on any input" were removed: YouTube treats them as
+  // ad blocking. Nothing may skip an ad on the user's behalf, even with the
+  // old settings still in storage.
   await step("C.no-scripted-skip", async () => {
-    await patchSettings({ skipAdOnInput: true });
+    await patchSettings({ skipAd: true, skipAdOnInput: true });
+    await startAd({ skippable: false });
+    const unskippableKept = await staysFalse(async () => !(await adActive()), 1500);
+    assert(unskippableKept, `unskippable ad was ended from script: ${JSON.stringify(await adInfo())}`);
+    await mock(page, "(m.cancelAd(), true)");
     await startAd();
     const p = await playerPoint();
     await page.mouse.move(p.x, p.y);
@@ -932,8 +923,8 @@ async function suitePopup() {
     assert(adKept, "ad was skipped for a user whose storage still had skipAd on");
     await mock(p, "(m.cancelAd(), true)");
     const s = await getSettings();
-    assert(s.skipAd === false, `stored skipAd was not reset: ${s.skipAd}`);
-    return { fontSizeDefault: fontSize, staleSkipAdReset: true, storedKeys: Object.keys(s).length };
+    assert(!("skipAd" in s), `stored skipAd was not dropped: ${s.skipAd}`);
+    return { fontSizeDefault: fontSize, staleSkipAdDropped: true, storedKeys: Object.keys(s).length };
   });
   await closePages();
 }

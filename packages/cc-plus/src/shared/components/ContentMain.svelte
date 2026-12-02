@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
   import { createBackgroundChannel } from "@/shared/utils/bg-channel";
-  import AdSkip from "@/features/ads/AdSkip.svelte";
   import AdSkipEnlarge from "@/features/ads/AdSkipEnlarge.svelte";
   import AdsRemove from "@/features/ads/AdsRemove.svelte";
   import CaptionList from "@/features/caption/CaptionList.svelte";
@@ -67,7 +66,6 @@
     <AdsRemove isAdRemoveOn={$appStore.settings.removeAds} {port}></AdsRemove>
     <WideScreen isWideScreenOn={$appStore.settings.wideScreen} {port}
     ></WideScreen>
-    <AdSkip isAdSkipOn={$appStore.settings.skipAd} {port}></AdSkip>
     <AdSkipEnlarge
       isEnlargeSkipButtonOn={$appStore.settings.enlargeSkipButton ?? false}
     ></AdSkipEnlarge>

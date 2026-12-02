@@ -125,7 +125,6 @@ export interface ReviewResult {
 export interface UserSettings {
   // Extension settings
   caption: boolean;
-  skipAd: boolean;
   removeAds: boolean;
   wideScreen: boolean;
   sideComment: boolean;

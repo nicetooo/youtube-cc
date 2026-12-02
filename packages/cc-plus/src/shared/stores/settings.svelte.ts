@@ -4,7 +4,6 @@ import { isEqual } from "lodash-es";
 // Extension settings type (YouTube features only)
 export interface ExtensionSettings {
   caption: boolean;
-  skipAd: boolean;
   removeAds: boolean;
   wideScreen: boolean;
   sideComment: boolean;
@@ -26,9 +25,6 @@ export interface AppStoreState {
 // Default settings
 const defaultSettings: ExtensionSettings = {
   caption: false,
-  // Deliberately has no popup switch: auto-skipping ads gets users penalised
-  // by YouTube. Do not expose it in the UI.
-  skipAd: false,
   removeAds: true,
   wideScreen: false,
   sideComment: false,
@@ -50,18 +46,16 @@ appStore.subscribe(async (value) => {
     /** init populate store with storage */
     const { settings } = await chrome.storage.local.get("settings");
     if (settings) {
-      // Drop the setting of the removed "skip ad on any input" feature.
-      const { skipAdOnInput: _removed, ...stored } = settings;
+      // Drop the settings of the removed ad-skipping features. Nothing in
+      // this extension may skip, seek or click an ad: YouTube treats that as
+      // ad blocking and penalises the user.
+      const { skipAd: _a, skipAdOnInput: _b, ...stored } = settings;
       /** if has storage populate store with storage */
       appStore.update((v) => {
         return {
           settings: {
             ...v.settings,
             ...stored,
-            // Hidden feature with no switch: never start with it on, so a
-            // leftover `true` cannot keep auto-skipping ads with no way to
-            // turn it off.
-            skipAd: false,
           },
           isStorageLoad: true,
         };

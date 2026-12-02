@@ -16,7 +16,6 @@
     "GLOBAL": ["ytd-ad-slot-renderer", "ytd-promoted-sparkles-web-renderer"]
   },
   "AD_SKIP_SELECTORS": {
-    "OVERLAY": ".ytp-ad-player-overlay-layout",
     "SKIP_BUTTON": ".ytp-skip-ad-button"
   }
 }
